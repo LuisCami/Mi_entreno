@@ -1,0 +1,1489 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Mis Entrenos">
+    <title>Mis Entrenos - Seguimiento Semanal</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* Optimizaciones táctiles y visuales para móvil */
+        * {
+            -webkit-tap-highlight-color: transparent;
+        }
+        body {
+            font-family: 'Inter', system-ui, sans-serif;
+            overscroll-behavior-y: none;
+        }
+        /* Ocultar scrollbar en contenedores con scroll */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Safe area padding para iOS con notch/barra inferior */
+        .pb-safe {
+            padding-bottom: max(1rem, env(safe-area-inset-bottom));
+        }
+        /* Animación suave para el modal */
+        @keyframes slideUp {
+            from { transform: translateY(100%); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+        .animate-slide-up {
+            animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: scale(0.96); }
+            to { opacity: 1; transform: scale(1); }
+        }
+        .animate-fade-in {
+            animation: fadeIn 0.2s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col selection:bg-emerald-500 selection:text-white">
+
+    <!-- Contenedor principal estilo App Móvil -->
+    <div id="app" class="flex-1 flex flex-col max-w-lg mx-auto w-full relative pb-24">
+
+        <!-- Header Superior -->
+        <header class="px-5 pt-5 pb-3 flex items-center justify-between sticky top-0 z-20 bg-slate-950/90 backdrop-blur-md">
+            <div>
+                <h1 id="header-title" class="text-xl font-extrabold tracking-tight text-white">Progreso Semanal</h1>
+                <p id="header-subtitle" class="text-xs text-slate-400 font-medium">Objetivo vs. Realizado</p>
+            </div>
+            <button id="theme-toggle-btn" aria-label="Cambiar tema" class="p-2.5 rounded-full bg-slate-900 border border-slate-800 text-slate-300 hover:text-white active:scale-95 transition">
+                <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+                <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+            </button>
+        </header>
+
+        <!-- ==================== VISTA 1: GRÁFICA (DASHBOARD) ==================== -->
+        <main id="view-chart" class="px-4 flex-1 flex flex-col gap-4">
+
+            <!-- Tarjeta Resumen Semana Actual -->
+            <section class="bg-slate-900 border border-slate-800/80 rounded-3xl p-5 shadow-lg">
+                <div class="flex items-start justify-between mb-3">
+                    <div>
+                        <span class="text-[11px] uppercase tracking-wider font-bold text-slate-400">
+                            Semana Actual · <span id="summary-week-tag" class="text-slate-300">W1</span>
+                        </span>
+                        <div class="flex items-baseline gap-1.5 mt-0.5">
+                            <span id="summary-current-hours" class="text-3xl font-extrabold text-white">0.0</span>
+                            <span class="text-sm font-medium text-slate-400">/ <span id="summary-goal-hours">5.0</span> h</span>
+                        </div>
+                    </div>
+                    <div id="summary-badge" class="px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
+                        0%
+                    </div>
+                </div>
+
+                <!-- Barra de progreso apilada de la semana actual -->
+                <div class="w-full h-3.5 bg-slate-800 rounded-full overflow-hidden flex p-0.5 gap-0.5">
+                    <div id="progress-type1" class="h-full rounded-l-full transition-all duration-500" style="width: 0%;"></div>
+                    <div id="progress-type2" class="h-full rounded-r-full transition-all duration-500" style="width: 0%;"></div>
+                </div>
+
+                <!-- Desglose con barras individuales y objetivo por actividad -->
+                <div class="grid grid-cols-2 gap-3 mt-3.5 pt-3 border-t border-slate-800/80 text-xs">
+                    <!-- Tipo 1 -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span id="dot-legend-1" class="w-2.5 h-2.5 rounded-full inline-block shrink-0"></span>
+                                <span id="label-legend-1" class="text-slate-300 font-semibold truncate">Cardio</span>
+                            </div>
+                            <span id="pct-legend-1" class="text-[10px] font-bold text-slate-400 shrink-0">0%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div id="sub-progress-type1" class="h-full rounded-full transition-all duration-500" style="width: 0%;"></div>
+                        </div>
+                        <div class="flex items-baseline justify-between text-[11px]">
+                            <span class="font-bold text-white"><span id="hours-legend-1">0.0</span> h</span>
+                            <span class="text-slate-500">/ <span id="goal-legend-1">3.0</span> h</span>
+                        </div>
+                    </div>
+
+                    <!-- Tipo 2 -->
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span id="dot-legend-2" class="w-2.5 h-2.5 rounded-full inline-block shrink-0"></span>
+                                <span id="label-legend-2" class="text-slate-300 font-semibold truncate">Fuerza</span>
+                            </div>
+                            <span id="pct-legend-2" class="text-[10px] font-bold text-slate-400 shrink-0">0%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div id="sub-progress-type2" class="h-full rounded-full transition-all duration-500" style="width: 0%;"></div>
+                        </div>
+                        <div class="flex items-baseline justify-between text-[11px]">
+                            <span class="font-bold text-white"><span id="hours-legend-2">0.0</span> h</span>
+                            <span class="text-slate-500">/ <span id="goal-legend-2">2.0</span> h</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Tarjeta Resumen Acumulado del Año (YTD) -->
+            <section class="bg-slate-900 border border-slate-800/80 rounded-3xl p-5 shadow-lg">
+                <div class="flex items-start justify-between mb-3">
+                    <div>
+                        <span class="text-[11px] uppercase tracking-wider font-bold text-slate-400">
+                            Acumulado <span id="ytd-year">2026</span> · Sem. <span id="ytd-weeks">1</span>
+                        </span>
+                        <div class="flex items-baseline gap-1.5 mt-0.5">
+                            <span id="ytd-real-hours" class="text-2xl font-extrabold text-white">0.0</span>
+                            <span class="text-sm font-medium text-slate-400">/ <span id="ytd-goal-hours">0.0</span> h</span>
+                        </div>
+                    </div>
+                    <div class="flex flex-col items-end gap-1">
+                        <span id="ytd-balance-badge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                            0.0 h
+                        </span>
+                        <span id="ytd-pct" class="text-[11px] font-semibold text-slate-400">0%</span>
+                    </div>
+                </div>
+
+                <!-- Barra de progreso apilada YTD -->
+                <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden flex p-0.5 gap-0.5">
+                    <div id="ytd-progress-type1" class="h-full rounded-l-full transition-all duration-500" style="width: 0%;"></div>
+                    <div id="ytd-progress-type2" class="h-full rounded-r-full transition-all duration-500" style="width: 0%;"></div>
+                </div>
+
+                <!-- Desglose YTD individual por tipo -->
+                <div class="grid grid-cols-2 gap-3 mt-3 pt-2.5 border-t border-slate-800/80 text-xs">
+                    <!-- YTD Tipo 1 -->
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span id="ytd-dot-1" class="w-2 h-2 rounded-full inline-block shrink-0"></span>
+                                <span id="ytd-label-1" class="text-slate-400 font-medium truncate">Cardio</span>
+                            </div>
+                            <span id="ytd-badge-1" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">0.0h</span>
+                        </div>
+                        <div class="flex items-baseline justify-between text-[11px]">
+                            <span class="font-bold text-slate-200"><span id="ytd-hours-1">0.0</span> / <span id="ytd-goal-1" class="text-slate-500 font-medium">0.0</span>h</span>
+                            <span id="ytd-pct-1" class="text-[10px] font-semibold text-slate-400">0%</span>
+                        </div>
+                    </div>
+
+                    <!-- YTD Tipo 2 -->
+                    <div class="space-y-1">
+                        <div class="flex items-center justify-between gap-1">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <span id="ytd-dot-2" class="w-2 h-2 rounded-full inline-block shrink-0"></span>
+                                <span id="ytd-label-2" class="text-slate-400 font-medium truncate">Fuerza</span>
+                            </div>
+                            <span id="ytd-badge-2" class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">0.0h</span>
+                        </div>
+                        <div class="flex items-baseline justify-between text-[11px]">
+                            <span class="font-bold text-slate-200"><span id="ytd-hours-2">0.0</span> / <span id="ytd-goal-2" class="text-slate-500 font-medium">0.0</span>h</span>
+                            <span id="ytd-pct-2" class="text-[10px] font-semibold text-slate-400">0%</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Tarjeta Gráfica Protagonista -->
+            <section class="bg-slate-900 border border-slate-800/80 rounded-3xl p-4 shadow-lg flex-1 flex flex-col min-h-[360px]">
+                <div class="flex items-center justify-between gap-2 mb-3 px-1">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <h2 class="text-sm font-bold text-slate-200 whitespace-nowrap">Horas / sem.</h2>
+                        <!-- Selector compacto de rango (12S / 26S / 52S) -->
+                        <div class="inline-flex items-center bg-slate-950 border border-slate-800/80 rounded-lg p-0.5 shrink-0">
+                            <button type="button" data-weeks="12" class="chart-range-btn px-2 py-0.5 rounded-md text-[10px] font-bold transition text-slate-400 hover:text-slate-200">12S</button>
+                            <button type="button" data-weeks="26" class="chart-range-btn px-2 py-0.5 rounded-md text-[10px] font-bold transition bg-slate-800 text-emerald-400 shadow-sm">26S</button>
+                            <button type="button" data-weeks="52" class="chart-range-btn px-2 py-0.5 rounded-md text-[10px] font-bold transition text-slate-400 hover:text-slate-200">52S</button>
+                        </div>
+                    </div>
+                    <div id="chart-legend-goals" class="flex flex-wrap items-center justify-end gap-2 text-[10px] font-semibold text-amber-400 shrink-0">
+                        <span class="flex items-center gap-1">
+                            <span class="w-3.5 h-0.5 border-t-2 border-dashed border-amber-400 inline-block"></span>
+                            <span>Meta (<span id="chart-goal-label">5</span>h)</span>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- Selector rápido de vista de la gráfica (Global / Tipo 1 / Tipo 2) -->
+                <div class="grid grid-cols-3 gap-1.5 p-1 bg-slate-950 border border-slate-800/80 rounded-2xl mb-3">
+                    <button type="button" data-chart-mode="global" class="chart-mode-btn py-1.5 px-2 rounded-xl text-[11px] font-bold transition bg-slate-800 text-white shadow-sm">
+                        Global
+                    </button>
+                    <button type="button" data-chart-mode="type1" id="chart-mode-t1-btn" class="chart-mode-btn py-1.5 px-2 rounded-xl text-[11px] font-bold transition text-slate-400 hover:text-slate-200 truncate">
+                        Cardio
+                    </button>
+                    <button type="button" data-chart-mode="type2" id="chart-mode-t2-btn" class="chart-mode-btn py-1.5 px-2 rounded-xl text-[11px] font-bold transition text-slate-400 hover:text-slate-200 truncate">
+                        Fuerza
+                    </button>
+                </div>
+
+                <!-- Contenedor responsive del Canvas -->
+                <div class="relative flex-1 w-full min-h-[260px]">
+                    <canvas id="workoutsChart"></canvas>
+                </div>
+
+                <p class="text-[11px] text-center text-slate-500 mt-2">
+                    Toca una barra para ver el detalle de la semana (W) y su objetivo.
+                </p>
+            </section>
+        </main>
+
+        <!-- ==================== VISTA 2: HISTORIAL ==================== -->
+        <main id="view-history" class="px-4 flex-1 hidden flex-col gap-3">
+            <div class="flex items-center justify-between px-1 mb-1">
+                <span id="history-count" class="text-xs font-semibold text-slate-400">0 entrenamientos</span>
+                <select id="history-filter" class="bg-slate-900 border border-slate-800 text-slate-200 text-xs font-medium rounded-xl px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <option value="all">Todos los tipos</option>
+                    <option value="type1">Solo Tipo 1</option>
+                    <option value="type2">Solo Tipo 2</option>
+                </select>
+            </div>
+
+            <div id="history-list" class="flex flex-col gap-2.5 pb-4">
+                <!-- Se rellena dinámicamente -->
+            </div>
+        </main>
+
+        <!-- ==================== VISTA 3: AJUSTES ==================== -->
+        <main id="view-settings" class="px-4 flex-1 hidden flex-col gap-4 pb-6">
+
+            <!-- Configuración de Objetivo -->
+            <section class="bg-slate-900 border border-slate-800/80 rounded-3xl p-5 shadow-lg space-y-4">
+                <div class="flex items-center justify-between gap-2.5">
+                    <div class="flex items-center gap-2.5">
+                        <div class="p-2 rounded-xl bg-amber-500/15 text-amber-400">
+                            <i data-lucide="target" class="w-4 h-4"></i>
+                        </div>
+                        <h2 class="text-sm font-bold text-white">Objetivos Semanales</h2>
+                    </div>
+                    <button type="button" id="sync-goal-btn" class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-800 text-emerald-400 hover:bg-slate-700 active:scale-95 transition">
+                        Sumar ambos
+                    </button>
+                </div>
+                <div>
+                    <label for="setting-goal" class="block text-xs font-medium text-slate-400 mb-1.5">Objetivo Global (horas/semana)</label>
+                    <div class="flex items-center gap-3">
+                        <input id="setting-goal" type="number" step="0.5" min="0.5" max="40" class="w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white font-bold text-lg focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <span class="text-sm font-semibold text-slate-400">horas</span>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1.5">
+                        Puedes fijar un objetivo global independiente o pulsar <em>"Sumar ambos"</em> para igualarlo a Tipo 1 + Tipo 2.
+                    </p>
+                </div>
+            </section>
+
+            <!-- Personalizar Tipos de Entreno -->
+            <section class="bg-slate-900 border border-slate-800/80 rounded-3xl p-5 shadow-lg space-y-4">
+                <div class="flex items-center gap-2.5">
+                    <div class="p-2 rounded-xl bg-blue-500/15 text-blue-400">
+                        <i data-lucide="palette" class="w-4 h-4"></i>
+                    </div>
+                    <h2 class="text-sm font-bold text-white">Tipos de Entrenamiento</h2>
+                </div>
+
+                <!-- Tipo 1 -->
+                <div class="space-y-2">
+                    <label class="block text-xs font-medium text-slate-400">Tipo 1 (Nombre, color y objetivo semanal)</label>
+                    <div class="flex items-center gap-2.5">
+                        <input id="setting-t1-color" type="color" class="w-12 h-12 rounded-2xl bg-slate-950 border border-slate-800 p-1 cursor-pointer shrink-0">
+                        <input id="setting-t1-name" type="text" maxlength="20" placeholder="Ej. Cardio" class="flex-1 bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-slate-400 w-24">Meta semanal:</span>
+                        <input id="setting-t1-goal" type="number" step="0.5" min="0" max="40" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <span class="text-xs text-slate-500">h / semana</span>
+                    </div>
+                </div>
+
+                <!-- Tipo 2 -->
+                <div class="space-y-2 pt-2 border-t border-slate-800/80">
+                    <label class="block text-xs font-medium text-slate-400">Tipo 2 (Nombre, color y objetivo semanal)</label>
+                    <div class="flex items-center gap-2.5">
+                        <input id="setting-t2-color" type="color" class="w-12 h-12 rounded-2xl bg-slate-950 border border-slate-800 p-1 cursor-pointer shrink-0">
+                        <input id="setting-t2-name" type="text" maxlength="20" placeholder="Ej. Fuerza" class="flex-1 bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs text-slate-400 w-24">Meta semanal:</span>
+                        <input id="setting-t2-goal" type="number" step="0.5" min="0" max="40" class="w-24 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-white font-bold text-sm text-center focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                        <span class="text-xs text-slate-500">h / semana</span>
+                    </div>
+                </div>
+
+                <button id="save-settings-btn" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-bold text-sm transition shadow-lg shadow-emerald-500/20">
+                    Guardar Ajustes
+                </button>
+            </section>
+
+            <!-- Cómo instalar en el móvil (PWA Info) -->
+            <section class="bg-slate-900/70 border border-slate-800/80 rounded-3xl p-5 space-y-2.5">
+                <div class="flex items-center gap-2 text-emerald-400">
+                    <i data-lucide="smartphone" class="w-4 h-4"></i>
+                    <h3 class="text-xs font-bold uppercase tracking-wider">Llévala siempre encima</h3>
+                </div>
+                <p class="text-xs text-slate-300 leading-relaxed">
+                    Para usarla como una app nativa sin barra de navegador:
+                </p>
+                <ul class="text-xs text-slate-400 space-y-1.5 list-disc pl-4">
+                    <li><strong class="text-slate-200">iPhone (Safari):</strong> Pulsa el botón <em>Compartir</em> y selecciona <em>"Añadir a pantalla de inicio"</em>.</li>
+                    <li><strong class="text-slate-200">Android (Chrome):</strong> Pulsa los tres puntos <em>(⋮)</em> arriba a la derecha y toca <em>"Añadir a pantalla de inicio"</em> o <em>"Instalar app"</em>.</li>
+                </ul>
+            </section>
+
+            <!-- Zona de Datos -->
+            <section class="bg-slate-900 border border-slate-800/80 rounded-3xl p-5 space-y-3">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Gestión de Datos</h3>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button id="load-demo-btn" class="py-2.5 px-3 rounded-2xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition active:scale-95">
+                        Cargar Demo
+                    </button>
+                    <button id="clear-data-btn" class="py-2.5 px-3 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 border border-rose-500/20 text-xs font-semibold transition active:scale-95">
+                        Borrar Todo
+                    </button>
+                </div>
+            </section>
+        </main>
+
+        <!-- Botón Flotante (FAB) para Añadir Entreno -->
+        <button id="fab-add" aria-label="Añadir entreno" class="fixed bottom-20 right-5 z-30 w-14 h-14 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-90 text-slate-950 shadow-xl shadow-emerald-500/30 flex items-center justify-center transition-all">
+            <i data-lucide="plus" class="w-7 h-7 stroke-[2.5]"></i>
+        </button>
+
+        <!-- Navegación Inferior (Bottom Navigation) -->
+        <nav class="fixed bottom-0 left-0 right-0 z-20 bg-slate-950/90 backdrop-blur-lg border-t border-slate-800/80 pb-safe">
+            <div class="max-w-lg mx-auto grid grid-cols-3 h-16">
+                <button data-tab="chart" class="nav-btn flex flex-col items-center justify-center gap-1 text-emerald-400 transition">
+                    <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-bold">Gráfica</span>
+                </button>
+                <button data-tab="history" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-slate-300 transition">
+                    <i data-lucide="list" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-bold">Historial</span>
+                </button>
+                <button data-tab="settings" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-slate-300 transition">
+                    <i data-lucide="settings" class="w-5 h-5"></i>
+                    <span class="text-[10px] font-bold">Ajustes</span>
+                </button>
+            </div>
+        </nav>
+    </div>
+
+    <!-- ==================== MODAL: AÑADIR / EDITAR ENTRENO ==================== -->
+    <div id="workout-modal" class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm">
+        <div class="w-full max-w-lg bg-slate-900 border-t sm:border border-slate-800 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl animate-slide-up pb-safe">
+            <div class="flex items-center justify-between mb-5">
+                <h2 id="modal-title" class="text-lg font-extrabold text-white">Añadir Entreno</h2>
+                <button id="close-modal-btn" class="p-2 rounded-full bg-slate-800 text-slate-400 hover:text-white transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="workout-form" class="space-y-4">
+                <input type="hidden" id="workout-id">
+
+                <!-- Selector de Tipo de Entreno -->
+                <div>
+                    <label class="block text-xs font-semibold text-slate-400 mb-2">Tipo de entreno</label>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button type="button" id="select-type1" class="type-select-btn flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl border-2 font-bold text-sm transition active:scale-95">
+                            <span id="modal-dot-1" class="w-3 h-3 rounded-full"></span>
+                            <span id="modal-name-1">Cardio</span>
+                        </button>
+                        <button type="button" id="select-type2" class="type-select-btn flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl border-2 font-bold text-sm transition active:scale-95">
+                            <span id="modal-dot-2" class="w-3 h-3 rounded-full"></span>
+                            <span id="modal-name-2">Fuerza</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Duración (Horas y Minutos) -->
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label for="input-hours" class="block text-xs font-semibold text-slate-400 mb-1.5">Horas</label>
+                        <input id="input-hours" type="number" min="0" max="12" value="1" class="w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white font-bold text-lg text-center focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                    <div>
+                        <label for="input-minutes" class="block text-xs font-semibold text-slate-400 mb-1.5">Minutos</label>
+                        <input id="input-minutes" type="number" min="0" max="59" step="5" value="0" class="w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white font-bold text-lg text-center focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    </div>
+                </div>
+
+                <!-- Atajos rápidos de tiempo -->
+                <div class="flex items-center gap-2 overflow-x-auto no-scrollbar">
+                    <button type="button" data-mins="30" class="quick-time px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 whitespace-nowrap">30m</button>
+                    <button type="button" data-mins="45" class="quick-time px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 whitespace-nowrap">45m</button>
+                    <button type="button" data-mins="60" class="quick-time px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 whitespace-nowrap">1h</button>
+                    <button type="button" data-mins="90" class="quick-time px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 whitespace-nowrap">1h 30m</button>
+                    <button type="button" data-mins="120" class="quick-time px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 whitespace-nowrap">2h</button>
+                </div>
+
+                <!-- Fecha -->
+                <div>
+                    <label for="input-date" class="block text-xs font-semibold text-slate-400 mb-1.5">Fecha</label>
+                    <input id="input-date" type="date" required class="w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white font-medium text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+
+                <!-- Nota opcional -->
+                <div>
+                    <label for="input-note" class="block text-xs font-semibold text-slate-400 mb-1.5">Nota corta (opcional)</label>
+                    <input id="input-note" type="text" maxlength="50" placeholder="Ej. Carrera suave, pierna y core..." class="w-full bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white text-sm placeholder:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                </div>
+
+                <!-- Botón Guardar -->
+                <button type="submit" class="w-full py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-extrabold text-sm transition shadow-lg shadow-emerald-500/20 mt-2">
+                    Guardar Entrenamiento
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL DE CONFIRMACIÓN PERSONALIZADO ==================== -->
+    <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm px-6">
+        <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl animate-fade-in">
+            <h3 id="confirm-title" class="text-base font-extrabold text-white mb-2">¿Estás seguro?</h3>
+            <p id="confirm-msg" class="text-xs text-slate-400 mb-5 leading-relaxed">Esta acción no se puede deshacer.</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button id="confirm-cancel" class="py-3 rounded-2xl bg-slate-800 text-slate-200 font-bold text-xs active:scale-95 transition">Cancelar</button>
+                <button id="confirm-ok" class="py-3 rounded-2xl bg-rose-500 text-white font-bold text-xs active:scale-95 transition">Confirmar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== TOAST DE NOTIFICACIÓN ==================== -->
+    <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-800 border border-slate-700 text-white text-xs font-bold shadow-2xl opacity-0 pointer-events-none transition-all duration-300 flex items-center gap-2">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+        <span id="toast-msg">Guardado</span>
+    </div>
+
+    <script>
+        // ==================== ESTADO Y CONFIGURACIÓN ====================
+        const STORAGE_KEY_WORKOUTS = 'mis_entrenos_data_v1';
+        const STORAGE_KEY_SETTINGS = 'mis_entrenos_settings_v1';
+        const STORAGE_KEY_THEME = 'mis_entrenos_theme_v1';
+        const STORAGE_KEY_CHART_WEEKS = 'mis_entrenos_chart_weeks_v1';
+
+        const DEFAULT_SETTINGS = {
+            weeklyGoal: 5.0,
+            type1: { name: 'Cardio', color: '#10b981', weeklyGoal: 3.0 }, // Esmeralda
+            type2: { name: 'Fuerza', color: '#3b82f6', weeklyGoal: 2.0 }  // Azul
+        };
+
+        let settings = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+        let workouts = [];
+        let selectedModalType = 'type1';
+        let chartMode = 'global'; // 'global' | 'type1' | 'type2'
+        let chartWeeks = 26; // 12 | 26 | 52
+        let chartInstance = null;
+        let confirmCallback = null;
+
+        // ==================== UTILIDADES DE FECHA ====================
+        // Devuelve la fecha local en formato YYYY-MM-DD
+        function getTodayStr() {
+            const d = new Date();
+            const offset = d.getTimezoneOffset();
+            const local = new Date(d.getTime() - (offset * 60 * 1000));
+            return local.toISOString().split('T')[0];
+        }
+
+        // Devuelve el lunes de la semana correspondiente a una fecha YYYY-MM-DD
+        function getMondayOfWeek(dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            const date = new Date(y, m - 1, d);
+            const day = date.getDay(); // 0=Dom, 1=Lun...
+            const diff = date.getDate() - day + (day === 0 ? -6 : 1);
+            const monday = new Date(date.setDate(diff));
+            monday.setHours(0, 0, 0, 0);
+            return monday;
+        }
+
+        // Formatea un objeto Date a "DD Mes" (ej. "14 Dic")
+        function formatShortDate(date) {
+            const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+            return `${String(date.getDate()).padStart(2, '0')} ${months[date.getMonth()]}`;
+        }
+
+        // Convierte minutos a formato legible "1h 30m"
+        function formatDuration(totalMinutes) {
+            const h = Math.floor(totalMinutes / 60);
+            const m = totalMinutes % 60;
+            if (h > 0 && m > 0) return `${h}h ${m}m`;
+            if (h > 0) return `${h}h`;
+            return `${m}m`;
+        }
+
+        // Calcula el número de semana ISO (1-53) para una fecha dada
+        function getISOWeekNumber(date) {
+            const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+            const dayNum = d.getUTCDay() || 7;
+            d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+            const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+            return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+        }
+
+        // Calcula los totales acumulados del año en curso (YTD)
+        function getYTDData() {
+            const now = new Date();
+            const currentYear = now.getFullYear();
+            const elapsedWeeks = getISOWeekNumber(now);
+
+            let type1Minutes = 0;
+            let type2Minutes = 0;
+
+            workouts.forEach(w => {
+                if (!w.date) return;
+                const workoutYear = parseInt(w.date.split('-')[0], 10);
+                if (workoutYear === currentYear) {
+                    if (w.type === 'type1') type1Minutes += w.duration;
+                    else type2Minutes += w.duration;
+                }
+            });
+
+            const t1Hours = type1Minutes / 60;
+            const t2Hours = type2Minutes / 60;
+            const totalHours = t1Hours + t2Hours;
+            const goalHours = settings.weeklyGoal * elapsedWeeks;
+            const t1GoalHours = (settings.type1.weeklyGoal || 0) * elapsedWeeks;
+            const t2GoalHours = (settings.type2.weeklyGoal || 0) * elapsedWeeks;
+            const balance = totalHours - goalHours;
+            const t1Balance = t1Hours - t1GoalHours;
+            const t2Balance = t2Hours - t2GoalHours;
+            const pct = goalHours > 0 ? Math.round((totalHours / goalHours) * 100) : 0;
+            const t1Pct = t1GoalHours > 0 ? Math.round((t1Hours / t1GoalHours) * 100) : 0;
+            const t2Pct = t2GoalHours > 0 ? Math.round((t2Hours / t2GoalHours) * 100) : 0;
+
+            return {
+                year: currentYear,
+                elapsedWeeks,
+                t1Hours,
+                t2Hours,
+                totalHours,
+                goalHours,
+                t1GoalHours,
+                t2GoalHours,
+                balance,
+                t1Balance,
+                t2Balance,
+                pct,
+                t1Pct,
+                t2Pct
+            };
+        }
+
+        // ==================== PERSISTENCIA Y DATOS DEMO ====================
+        function loadState() {
+            try {
+                const savedSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
+                if (savedSettings) {
+                    const parsed = JSON.parse(savedSettings);
+                    settings = {
+                        weeklyGoal: parsed.weeklyGoal ?? DEFAULT_SETTINGS.weeklyGoal,
+                        type1: { ...DEFAULT_SETTINGS.type1, ...(parsed.type1 || {}) },
+                        type2: { ...DEFAULT_SETTINGS.type2, ...(parsed.type2 || {}) }
+                    };
+                }
+
+                const savedWorkouts = localStorage.getItem(STORAGE_KEY_WORKOUTS);
+                if (savedWorkouts) {
+                    workouts = JSON.parse(savedWorkouts);
+                } else {
+                    // Primera vez: cargar datos de ejemplo de las últimas 5 semanas
+                    workouts = generateDemoWorkouts();
+                    saveWorkouts();
+                }
+
+                const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
+                if (savedTheme === 'light') {
+                    document.documentElement.classList.remove('dark');
+                } else {
+                    document.documentElement.classList.add('dark');
+                }
+
+                const savedWeeks = parseInt(localStorage.getItem(STORAGE_KEY_CHART_WEEKS), 10);
+                if ([12, 26, 52].includes(savedWeeks)) {
+                    chartWeeks = savedWeeks;
+                }
+            } catch (e) {
+                console.error('Error cargando datos:', e);
+                workouts = [];
+            }
+        }
+
+        function saveWorkouts() {
+            localStorage.setItem(STORAGE_KEY_WORKOUTS, JSON.stringify(workouts));
+        }
+
+        function saveSettings() {
+            localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+        }
+
+        function generateDemoWorkouts() {
+            const demo = [];
+            const today = new Date();
+            const addDaysAgo = (daysAgo, type, duration, note) => {
+                const d = new Date(today);
+                d.setDate(d.getDate() - daysAgo);
+                const offset = d.getTimezoneOffset();
+                const local = new Date(d.getTime() - (offset * 60 * 1000));
+                demo.push({
+                    id: 'demo_' + Math.random().toString(36).substring(2, 9),
+                    date: local.toISOString().split('T')[0],
+                    type,
+                    duration, // minutos
+                    note
+                });
+            };
+
+            const t1Notes = ['Carrera suave', 'Bici estática', 'Series en parque', 'Tirada larga', 'Natación', 'Trote recuperación', 'Cardio HIIT', 'Ruta montaña'];
+            const t2Notes = ['Fuerza tren superior', 'Pierna y core', 'Full body', 'Espalda y bíceps', 'Pecho y tríceps', 'Fuerza máxima', 'Hombro y abs'];
+            const durations = [40, 45, 50, 60, 60, 75, 90];
+
+            // Semana actual (datos realistas recientes)
+            addDaysAgo(0, 'type1', 45, 'Carrera suave');
+            addDaysAgo(2, 'type2', 60, 'Fuerza tren superior');
+            addDaysAgo(4, 'type1', 50, 'Bici estática');
+
+            // Generar historial realista de las últimas 52 semanas (excluyendo la actual)
+            for (let week = 1; week < 52; week++) {
+                // Variar entre 2 y 5 sesiones por semana para dar un aspecto natural
+                const sessions = 2 + Math.floor(Math.random() * 4);
+                for (let s = 0; s < sessions; s++) {
+                    const dayInWeek = Math.floor(Math.random() * 7);
+                    const daysAgo = (week * 7) + dayInWeek;
+                    const type = (s % 2 === 0) ? 'type1' : 'type2';
+                    const duration = durations[Math.floor(Math.random() * durations.length)];
+                    const notePool = type === 'type1' ? t1Notes : t2Notes;
+                    const note = notePool[Math.floor(Math.random() * notePool.length)];
+                    addDaysAgo(daysAgo, type, duration, note);
+                }
+            }
+
+            return demo;
+        }
+
+        // ==================== NOTIFICACIONES Y CONFIRMACIÓN ====================
+        let toastTimeout;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = msg;
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.add('opacity-0', 'pointer-events-none');
+            }, 2200);
+        }
+
+        function openConfirm(title, msg, onConfirm) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-msg').textContent = msg;
+            confirmCallback = onConfirm;
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        document.getElementById('confirm-cancel').addEventListener('click', () => {
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            confirmCallback = null;
+        });
+
+        document.getElementById('confirm-ok').addEventListener('click', () => {
+            if (confirmCallback) confirmCallback();
+            const modal = document.getElementById('confirm-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            confirmCallback = null;
+        });
+
+        // ==================== AGRUPACIÓN DE DATOS POR SEMANA ====================
+        function getWeeklyData(numWeeks = 6) {
+            const currentMonday = getMondayOfWeek(getTodayStr());
+            const weeks = [];
+
+            for (let i = numWeeks - 1; i >= 0; i--) {
+                const start = new Date(currentMonday);
+                start.setDate(start.getDate() - (i * 7));
+                const isoWeek = getISOWeekNumber(start);
+                const key = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+                weeks.push({
+                    key,
+                    label: `W${isoWeek}`,
+                    dateRange: formatShortDate(start),
+                    isoWeek,
+                    type1Minutes: 0,
+                    type2Minutes: 0,
+                    isCurrent: i === 0
+                });
+            }
+
+            const weekMap = {};
+            weeks.forEach(w => weekMap[w.key] = w);
+
+            workouts.forEach(w => {
+                const monday = getMondayOfWeek(w.date);
+                const key = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, '0')}-${String(monday.getDate()).padStart(2, '0')}`;
+                if (weekMap[key]) {
+                    if (w.type === 'type1') weekMap[key].type1Minutes += w.duration;
+                    else weekMap[key].type2Minutes += w.duration;
+                }
+            });
+
+            return weeks;
+        }
+
+        // ==================== RENDERIZADO DE DASHBOARD Y GRÁFICA ====================
+        function updateRangeButtons() {
+            document.querySelectorAll('.chart-range-btn').forEach(btn => {
+                const w = parseInt(btn.dataset.weeks, 10);
+                if (w === chartWeeks) {
+                    btn.classList.add('bg-slate-800', 'text-emerald-400', 'shadow-sm');
+                    btn.classList.remove('text-slate-400');
+                } else {
+                    btn.classList.remove('bg-slate-800', 'text-emerald-400', 'shadow-sm');
+                    btn.classList.add('text-slate-400');
+                }
+            });
+        }
+
+        function renderDashboard() {
+            const weeks = getWeeklyData(chartWeeks);
+            const currentWeek = weeks[weeks.length - 1];
+            updateRangeButtons();
+
+            // Calcular totales, objetivos y porcentajes de la semana actual
+            const t1Hours = currentWeek ? currentWeek.type1Minutes / 60 : 0;
+            const t2Hours = currentWeek ? currentWeek.type2Minutes / 60 : 0;
+            const totalHours = t1Hours + t2Hours;
+            const goal = settings.weeklyGoal || 0;
+            const t1Goal = settings.type1.weeklyGoal || 0;
+            const t2Goal = settings.type2.weeklyGoal || 0;
+            const pct = goal > 0 ? Math.round((totalHours / goal) * 100) : 0;
+            const t1Pct = t1Goal > 0 ? Math.round((t1Hours / t1Goal) * 100) : 0;
+            const t2Pct = t2Goal > 0 ? Math.round((t2Hours / t2Goal) * 100) : 0;
+
+            document.getElementById('summary-week-tag').textContent = currentWeek ? currentWeek.label : 'W1';
+            document.getElementById('summary-current-hours').textContent = totalHours.toFixed(1);
+            document.getElementById('summary-goal-hours').textContent = goal.toFixed(1);
+
+            const badge = document.getElementById('summary-badge');
+            badge.textContent = `${pct}%`;
+            if (pct >= 100) {
+                badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+            } else if (pct >= 50) {
+                badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30';
+            } else {
+                badge.className = 'px-3 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700';
+            }
+
+            // Barra de progreso apilada global
+            const p1Width = goal > 0 ? Math.min(100, (t1Hours / goal) * 100) : 0;
+            const p2Width = goal > 0 ? Math.min(100 - p1Width, (t2Hours / goal) * 100) : 0;
+            const p1El = document.getElementById('progress-type1');
+            const p2El = document.getElementById('progress-type2');
+            p1El.style.width = `${p1Width}%`;
+            p1El.style.backgroundColor = settings.type1.color;
+            p2El.style.width = `${p2Width}%`;
+            p2El.style.backgroundColor = settings.type2.color;
+
+            // Sub-barras y leyenda individual por tipo
+            document.getElementById('dot-legend-1').style.backgroundColor = settings.type1.color;
+            document.getElementById('label-legend-1').textContent = settings.type1.name;
+            document.getElementById('hours-legend-1').textContent = t1Hours.toFixed(1);
+            document.getElementById('goal-legend-1').textContent = t1Goal.toFixed(1);
+            document.getElementById('pct-legend-1').textContent = `${t1Pct}%`;
+            const sub1 = document.getElementById('sub-progress-type1');
+            sub1.style.width = `${t1Goal > 0 ? Math.min(100, (t1Hours / t1Goal) * 100) : 0}%`;
+            sub1.style.backgroundColor = settings.type1.color;
+
+            document.getElementById('dot-legend-2').style.backgroundColor = settings.type2.color;
+            document.getElementById('label-legend-2').textContent = settings.type2.name;
+            document.getElementById('hours-legend-2').textContent = t2Hours.toFixed(1);
+            document.getElementById('goal-legend-2').textContent = t2Goal.toFixed(1);
+            document.getElementById('pct-legend-2').textContent = `${t2Pct}%`;
+            const sub2 = document.getElementById('sub-progress-type2');
+            sub2.style.width = `${t2Goal > 0 ? Math.min(100, (t2Hours / t2Goal) * 100) : 0}%`;
+            sub2.style.backgroundColor = settings.type2.color;
+
+            // Actualizar nombres en el selector de la gráfica
+            document.getElementById('chart-mode-t1-btn').textContent = settings.type1.name;
+            document.getElementById('chart-mode-t2-btn').textContent = settings.type2.name;
+
+            // Renderizar tarjeta Acumulado del Año (YTD)
+            renderYTD();
+
+            // Renderizar Chart.js
+            renderChart(weeks);
+        }
+
+        function renderYTD() {
+            const ytd = getYTDData();
+
+            document.getElementById('ytd-year').textContent = ytd.year;
+            document.getElementById('ytd-weeks').textContent = ytd.elapsedWeeks;
+            document.getElementById('ytd-real-hours').textContent = ytd.totalHours.toFixed(1);
+            document.getElementById('ytd-goal-hours').textContent = ytd.goalHours.toFixed(1);
+            document.getElementById('ytd-pct').textContent = `${ytd.pct}%`;
+
+            // Balance global (+ / -)
+            const balanceBadge = document.getElementById('ytd-balance-badge');
+            const sign = ytd.balance >= 0 ? '+' : '';
+            balanceBadge.textContent = `${sign}${ytd.balance.toFixed(1)} h`;
+
+            if (ytd.balance >= 0) {
+                balanceBadge.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+            } else {
+                balanceBadge.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-400 border border-rose-500/30';
+            }
+
+            // Barra de progreso apilada YTD
+            const p1Width = ytd.goalHours > 0 ? Math.min(100, (ytd.t1Hours / ytd.goalHours) * 100) : 0;
+            const p2Width = ytd.goalHours > 0 ? Math.min(100 - p1Width, (ytd.t2Hours / ytd.goalHours) * 100) : 0;
+            const p1El = document.getElementById('ytd-progress-type1');
+            const p2El = document.getElementById('ytd-progress-type2');
+            p1El.style.width = `${p1Width}%`;
+            p1El.style.backgroundColor = settings.type1.color;
+            p2El.style.width = `${p2Width}%`;
+            p2El.style.backgroundColor = settings.type2.color;
+
+            // Desglose por tipo YTD con metas y balances
+            document.getElementById('ytd-dot-1').style.backgroundColor = settings.type1.color;
+            document.getElementById('ytd-label-1').textContent = settings.type1.name;
+            document.getElementById('ytd-hours-1').textContent = ytd.t1Hours.toFixed(1);
+            document.getElementById('ytd-goal-1').textContent = ytd.t1GoalHours.toFixed(1);
+            document.getElementById('ytd-pct-1').textContent = `${ytd.t1Pct}%`;
+            const b1 = document.getElementById('ytd-badge-1');
+            const s1 = ytd.t1Balance >= 0 ? '+' : '';
+            b1.textContent = `${s1}${ytd.t1Balance.toFixed(1)}h`;
+            b1.className = ytd.t1Balance >= 0
+                ? 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 shrink-0'
+                : 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400 shrink-0';
+
+            document.getElementById('ytd-dot-2').style.backgroundColor = settings.type2.color;
+            document.getElementById('ytd-label-2').textContent = settings.type2.name;
+            document.getElementById('ytd-hours-2').textContent = ytd.t2Hours.toFixed(1);
+            document.getElementById('ytd-goal-2').textContent = ytd.t2GoalHours.toFixed(1);
+            document.getElementById('ytd-pct-2').textContent = `${ytd.t2Pct}%`;
+            const b2 = document.getElementById('ytd-badge-2');
+            const s2 = ytd.t2Balance >= 0 ? '+' : '';
+            b2.textContent = `${s2}${ytd.t2Balance.toFixed(1)}h`;
+            b2.className = ytd.t2Balance >= 0
+                ? 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 shrink-0'
+                : 'text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-500/15 text-rose-400 shrink-0';
+        }
+
+        function renderChart(weeks) {
+            const ctx = document.getElementById('workoutsChart').getContext('2d');
+            const labels = weeks.map(w => w.label);
+            const t1Data = weeks.map(w => Number((w.type1Minutes / 60).toFixed(2)));
+            const t2Data = weeks.map(w => Number((w.type2Minutes / 60).toFixed(2)));
+
+            const t1GoalVal = settings.type1.weeklyGoal || 0;
+            const t2GoalVal = settings.type2.weeklyGoal || 0;
+            const globalGoalVal = settings.weeklyGoal || 0;
+
+            const datasets = [];
+            let maxBar = 0;
+
+            const legendGoalsEl = document.getElementById('chart-legend-goals');
+
+            if (chartMode === 'global') {
+                datasets.push(
+                    {
+                        label: settings.type1.name,
+                        data: t1Data,
+                        backgroundColor: settings.type1.color,
+                        borderRadius: { bottomLeft: chartWeeks > 26 ? 2 : 4, bottomRight: chartWeeks > 26 ? 2 : 4 },
+                        borderSkipped: false,
+                        barPercentage: 0.9,
+                        categoryPercentage: 0.85,
+                        stack: 'total',
+                        order: 3,
+                        maxBarThickness: 38
+                    },
+                    {
+                        label: settings.type2.name,
+                        data: t2Data,
+                        backgroundColor: settings.type2.color,
+                        borderRadius: { topLeft: chartWeeks > 26 ? 2 : 4, topRight: chartWeeks > 26 ? 2 : 4 },
+                        borderSkipped: false,
+                        barPercentage: 0.9,
+                        categoryPercentage: 0.85,
+                        stack: 'total',
+                        order: 3,
+                        maxBarThickness: 38
+                    },
+                    {
+                        type: 'line',
+                        label: `Meta Global`,
+                        data: weeks.map(() => globalGoalVal),
+                        borderColor: '#fbbf24', // amber-400
+                        borderWidth: 2.5,
+                        borderDash: [6, 5],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        fill: false,
+                        order: 1
+                    }
+                );
+
+                // Líneas sutiles de referencia para objetivos individuales
+                if (t1GoalVal > 0) {
+                    datasets.push({
+                        type: 'line',
+                        label: `Meta ${settings.type1.name}`,
+                        data: weeks.map(() => t1GoalVal),
+                        borderColor: settings.type1.color,
+                        borderWidth: 1.5,
+                        borderDash: [3, 4],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        fill: false,
+                        order: 2
+                    });
+                }
+                if (t2GoalVal > 0) {
+                    datasets.push({
+                        type: 'line',
+                        label: `Meta ${settings.type2.name}`,
+                        data: weeks.map(() => t2GoalVal),
+                        borderColor: settings.type2.color,
+                        borderWidth: 1.5,
+                        borderDash: [3, 4],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        fill: false,
+                        order: 2
+                    });
+                }
+
+                maxBar = Math.max(...weeks.map(w => (w.type1Minutes + w.type2Minutes) / 60), globalGoalVal, t1GoalVal, t2GoalVal);
+                legendGoalsEl.innerHTML = `
+                    <span class="flex items-center gap-1 text-amber-400">
+                        <span class="w-3 h-0.5 border-t-2 border-dashed border-amber-400 inline-block"></span>
+                        <span>Global (${globalGoalVal}h)</span>
+                    </span>
+                `;
+            } else if (chartMode === 'type1') {
+                datasets.push(
+                    {
+                        label: settings.type1.name,
+                        data: t1Data,
+                        backgroundColor: settings.type1.color,
+                        borderRadius: chartWeeks > 26 ? 2 : 4,
+                        borderSkipped: false,
+                        barPercentage: 0.9,
+                        categoryPercentage: 0.85,
+                        order: 2,
+                        maxBarThickness: 42
+                    },
+                    {
+                        type: 'line',
+                        label: `Meta ${settings.type1.name}`,
+                        data: weeks.map(() => t1GoalVal),
+                        borderColor: '#fbbf24',
+                        borderWidth: 2.5,
+                        borderDash: [6, 5],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        fill: false,
+                        order: 1
+                    }
+                );
+                maxBar = Math.max(...t1Data, t1GoalVal);
+                legendGoalsEl.innerHTML = `
+                    <span class="flex items-center gap-1 text-amber-400">
+                        <span class="w-3 h-0.5 border-t-2 border-dashed border-amber-400 inline-block"></span>
+                        <span>Meta ${settings.type1.name} (${t1GoalVal}h)</span>
+                    </span>
+                `;
+            } else {
+                datasets.push(
+                    {
+                        label: settings.type2.name,
+                        data: t2Data,
+                        backgroundColor: settings.type2.color,
+                        borderRadius: chartWeeks > 26 ? 2 : 4,
+                        borderSkipped: false,
+                        barPercentage: 0.9,
+                        categoryPercentage: 0.85,
+                        order: 2,
+                        maxBarThickness: 42
+                    },
+                    {
+                        type: 'line',
+                        label: `Meta ${settings.type2.name}`,
+                        data: weeks.map(() => t2GoalVal),
+                        borderColor: '#fbbf24',
+                        borderWidth: 2.5,
+                        borderDash: [6, 5],
+                        pointRadius: 0,
+                        pointHoverRadius: 0,
+                        fill: false,
+                        order: 1
+                    }
+                );
+                maxBar = Math.max(...t2Data, t2GoalVal);
+                legendGoalsEl.innerHTML = `
+                    <span class="flex items-center gap-1 text-amber-400">
+                        <span class="w-3 h-0.5 border-t-2 border-dashed border-amber-400 inline-block"></span>
+                        <span>Meta ${settings.type2.name} (${t2GoalVal}h)</span>
+                    </span>
+                `;
+            }
+
+            const yMax = Math.ceil(maxBar * 1.2) || 4;
+
+            if (chartInstance) {
+                chartInstance.destroy();
+            }
+
+            chartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: { labels, datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        mode: 'index',
+                        intersect: false
+                    },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                            titleColor: '#f8fafc',
+                            bodyColor: '#cbd5e1',
+                            borderColor: '#334155',
+                            borderWidth: 1,
+                            padding: 12,
+                            cornerRadius: 12,
+                            callbacks: {
+                                title: (items) => {
+                                    const idx = items[0]?.dataIndex ?? 0;
+                                    const w = weeks[idx];
+                                    return `${w.label} · ${w.isCurrent ? 'Actual' : w.dateRange}`;
+                                },
+                                label: (item) => {
+                                    const val = item.parsed.y ?? 0;
+                                    return ` ${item.dataset.label}: ${val.toFixed(2)} h`;
+                                },
+                                footer: (items) => {
+                                    if (chartMode !== 'global') return '';
+                                    let total = 0;
+                                    items.forEach(item => {
+                                        if (item.dataset.type !== 'line') {
+                                            total += item.parsed.y || 0;
+                                        }
+                                    });
+                                    return `Total semana: ${total.toFixed(2)} h`;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            stacked: chartMode === 'global',
+                            grid: { display: false },
+                            ticks: {
+                                color: '#94a3b8',
+                                font: { size: 10, weight: '600' },
+                                autoSkip: true,
+                                maxRotation: 0,
+                                autoSkipPadding: 6
+                            }
+                        },
+                        y: {
+                            stacked: chartMode === 'global',
+                            beginAtZero: true,
+                            max: yMax,
+                            grid: {
+                                color: 'rgba(148, 163, 184, 0.12)'
+                            },
+                            ticks: {
+                                color: '#94a3b8',
+                                font: { size: 11 },
+                                callback: (v) => `${v}h`
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // ==================== RENDERIZADO DE HISTORIAL ====================
+        function renderHistory() {
+            const filter = document.getElementById('history-filter').value;
+            const list = document.getElementById('history-list');
+
+            // Actualizar opciones del filtro con nombres personalizados
+            const filterEl = document.getElementById('history-filter');
+            filterEl.options[1].textContent = `Solo ${settings.type1.name}`;
+            filterEl.options[2].textContent = `Solo ${settings.type2.name}`;
+
+            const filtered = workouts
+                .filter(w => filter === 'all' || w.type === filter)
+                .sort((a, b) => b.date.localeCompare(a.date));
+
+            document.getElementById('history-count').textContent = `${filtered.length} entreno${filtered.length === 1 ? '' : 's'}`;
+
+            if (filtered.length === 0) {
+                list.innerHTML = `
+                    <div class="bg-slate-900 border border-slate-800/80 rounded-3xl p-8 text-center">
+                        <p class="text-sm font-bold text-slate-300">No hay entrenamientos</p>
+                        <p class="text-xs text-slate-500 mt-1">Pulsa el botón + para registrar tu primer entreno.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            list.innerHTML = filtered.map(w => {
+                const tInfo = w.type === 'type1' ? settings.type1 : settings.type2;
+                const [y, m, d] = w.date.split('-');
+                const dateObj = new Date(y, m - 1, d);
+                const dateLabel = formatShortDate(dateObj);
+                const weekTag = `W${getISOWeekNumber(dateObj)}`;
+
+                return `
+                    <div class="bg-slate-900 border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between gap-3">
+                        <div class="flex items-center gap-3 min-w-0">
+                            <div class="w-3 h-10 rounded-full shrink-0" style="background-color: ${tInfo.color}"></div>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="text-sm font-bold text-white truncate">${tInfo.name}</span>
+                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-800/90 text-emerald-400 border border-slate-700/80">${weekTag}</span>
+                                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">${dateLabel}</span>
+                                </div>
+                                <p class="text-xs text-slate-400 truncate mt-0.5">${w.note ? w.note : 'Sin nota'}</p>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <span class="text-sm font-extrabold text-white mr-1">${formatDuration(w.duration)}</span>
+                            <button onclick="editWorkout('${w.id}')" class="p-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white active:scale-90 transition" aria-label="Editar">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button onclick="deleteWorkout('${w.id}')" class="p-2 rounded-xl bg-rose-500/10 text-rose-400 hover:bg-rose-500/20 active:scale-90 transition" aria-label="Borrar">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        // ==================== AJUSTES ====================
+        function populateSettingsForm() {
+            document.getElementById('setting-goal').value = settings.weeklyGoal;
+            document.getElementById('setting-t1-name').value = settings.type1.name;
+            document.getElementById('setting-t1-color').value = settings.type1.color;
+            document.getElementById('setting-t1-goal').value = settings.type1.weeklyGoal ?? 0;
+            document.getElementById('setting-t2-name').value = settings.type2.name;
+            document.getElementById('setting-t2-color').value = settings.type2.color;
+            document.getElementById('setting-t2-goal').value = settings.type2.weeklyGoal ?? 0;
+        }
+
+        document.getElementById('sync-goal-btn').addEventListener('click', () => {
+            const g1 = parseFloat(document.getElementById('setting-t1-goal').value) || 0;
+            const g2 = parseFloat(document.getElementById('setting-t2-goal').value) || 0;
+            const sum = Math.round((g1 + g2) * 10) / 10;
+            document.getElementById('setting-goal').value = sum > 0 ? sum : 0.5;
+            showToast(`Global igualado a ${sum.toFixed(1)} h`);
+        });
+
+        document.getElementById('save-settings-btn').addEventListener('click', () => {
+            const goalVal = parseFloat(document.getElementById('setting-goal').value);
+            if (!isNaN(goalVal) && goalVal > 0) settings.weeklyGoal = goalVal;
+            settings.type1.name = document.getElementById('setting-t1-name').value.trim() || 'Tipo 1';
+            settings.type1.color = document.getElementById('setting-t1-color').value;
+            const g1Val = parseFloat(document.getElementById('setting-t1-goal').value);
+            if (!isNaN(g1Val) && g1Val >= 0) settings.type1.weeklyGoal = g1Val;
+
+            settings.type2.name = document.getElementById('setting-t2-name').value.trim() || 'Tipo 2';
+            settings.type2.color = document.getElementById('setting-t2-color').value;
+            const g2Val = parseFloat(document.getElementById('setting-t2-goal').value);
+            if (!isNaN(g2Val) && g2Val >= 0) settings.type2.weeklyGoal = g2Val;
+
+            saveSettings();
+            renderDashboard();
+            renderHistory();
+            showToast('Ajustes guardados');
+        });
+
+        document.getElementById('load-demo-btn').addEventListener('click', () => {
+            openConfirm(
+                '¿Cargar datos de ejemplo?',
+                'Se sustituirán los entrenos actuales por datos de muestra de las últimas 5 semanas.',
+                () => {
+                    workouts = generateDemoWorkouts();
+                    saveWorkouts();
+                    renderDashboard();
+                    renderHistory();
+                    showToast('Datos demo cargados');
+                }
+            );
+        });
+
+        document.getElementById('clear-data-btn').addEventListener('click', () => {
+            openConfirm(
+                '¿Borrar todo el historial?',
+                'Se eliminarán permanentemente todos los entrenamientos registrados.',
+                () => {
+                    workouts = [];
+                    saveWorkouts();
+                    renderDashboard();
+                    renderHistory();
+                    showToast('Historial borrado');
+                }
+            );
+        });
+
+        // ==================== MODAL AÑADIR / EDITAR ====================
+        function updateModalTypeButtons() {
+            document.getElementById('modal-name-1').textContent = settings.type1.name;
+            document.getElementById('modal-dot-1').style.backgroundColor = settings.type1.color;
+            document.getElementById('modal-name-2').textContent = settings.type2.name;
+            document.getElementById('modal-dot-2').style.backgroundColor = settings.type2.color;
+
+            const btn1 = document.getElementById('select-type1');
+            const btn2 = document.getElementById('select-type2');
+
+            if (selectedModalType === 'type1') {
+                btn1.className = 'type-select-btn flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl border-2 border-emerald-500 bg-emerald-500/15 text-white font-bold text-sm transition';
+                btn2.className = 'type-select-btn flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl border-2 border-slate-800 bg-slate-950 text-slate-400 font-bold text-sm transition';
+            } else {
+                btn2.className = 'type-select-btn flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl border-2 border-blue-500 bg-blue-500/15 text-white font-bold text-sm transition';
+                btn1.className = 'type-select-btn flex items-center justify-center gap-2 py-3.5 px-4 rounded-2xl border-2 border-slate-800 bg-slate-950 text-slate-400 font-bold text-sm transition';
+            }
+        }
+
+        function openWorkoutModal(workout = null) {
+            const modal = document.getElementById('workout-modal');
+            if (workout) {
+                document.getElementById('modal-title').textContent = 'Editar Entreno';
+                document.getElementById('workout-id').value = workout.id;
+                selectedModalType = workout.type;
+                document.getElementById('input-hours').value = Math.floor(workout.duration / 60);
+                document.getElementById('input-minutes').value = workout.duration % 60;
+                document.getElementById('input-date').value = workout.date;
+                document.getElementById('input-note').value = workout.note || '';
+            } else {
+                document.getElementById('modal-title').textContent = 'Añadir Entreno';
+                document.getElementById('workout-id').value = '';
+                selectedModalType = 'type1';
+                document.getElementById('input-hours').value = 1;
+                document.getElementById('input-minutes').value = 0;
+                document.getElementById('input-date').value = getTodayStr();
+                document.getElementById('input-note').value = '';
+            }
+            updateModalTypeButtons();
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeWorkoutModal() {
+            const modal = document.getElementById('workout-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        window.editWorkout = function(id) {
+            const w = workouts.find(item => item.id === id);
+            if (w) openWorkoutModal(w);
+        };
+
+        window.deleteWorkout = function(id) {
+            openConfirm(
+                '¿Eliminar entreno?',
+                'Este entrenamiento se borrará de tu historial y de la gráfica.',
+                () => {
+                    workouts = workouts.filter(item => item.id !== id);
+                    saveWorkouts();
+                    renderDashboard();
+                    renderHistory();
+                    showToast('Entreno eliminado');
+                }
+            );
+        };
+
+        document.getElementById('fab-add').addEventListener('click', () => openWorkoutModal());
+        document.getElementById('close-modal-btn').addEventListener('click', closeWorkoutModal);
+        document.getElementById('select-type1').addEventListener('click', () => {
+            selectedModalType = 'type1';
+            updateModalTypeButtons();
+        });
+        document.getElementById('select-type2').addEventListener('click', () => {
+            selectedModalType = 'type2';
+            updateModalTypeButtons();
+        });
+
+        // Atajos rápidos de tiempo
+        document.querySelectorAll('.quick-time').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const mins = parseInt(btn.dataset.mins, 10);
+                document.getElementById('input-hours').value = Math.floor(mins / 60);
+                document.getElementById('input-minutes').value = mins % 60;
+            });
+        });
+
+        // Guardar formulario
+        document.getElementById('workout-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const id = document.getElementById('workout-id').value;
+            const h = parseInt(document.getElementById('input-hours').value, 10) || 0;
+            const m = parseInt(document.getElementById('input-minutes').value, 10) || 0;
+            const totalMins = (h * 60) + m;
+
+            if (totalMins <= 0) {
+                showToast('Introduce una duración válida');
+                return;
+            }
+
+            const date = document.getElementById('input-date').value || getTodayStr();
+            const note = document.getElementById('input-note').value.trim();
+
+            if (id) {
+                const idx = workouts.findIndex(w => w.id === id);
+                if (idx !== -1) {
+                    workouts[idx] = { id, type: selectedModalType, duration: totalMins, date, note };
+                }
+                showToast('Entreno actualizado');
+            } else {
+                workouts.push({
+                    id: 'w_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6),
+                    type: selectedModalType,
+                    duration: totalMins,
+                    date,
+                    note
+                });
+                showToast('Entreno añadido');
+            }
+
+            saveWorkouts();
+            renderDashboard();
+            renderHistory();
+            closeWorkoutModal();
+        });
+
+        // ==================== NAVEGACIÓN INFERIOR ====================
+        const views = {
+            chart: { el: document.getElementById('view-chart'), title: 'Progreso Semanal', sub: 'Objetivo vs. Realizado' },
+            history: { el: document.getElementById('view-history'), title: 'Historial', sub: 'Tus entrenos registrados' },
+            settings: { el: document.getElementById('view-settings'), title: 'Ajustes', sub: 'Metas y personalización' }
+        };
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const tab = btn.dataset.tab;
+                Object.keys(views).forEach(k => {
+                    if (k === tab) {
+                        views[k].el.classList.remove('hidden');
+                        views[k].el.classList.add('flex');
+                        document.getElementById('header-title').textContent = views[k].title;
+                        document.getElementById('header-subtitle').textContent = views[k].sub;
+                    } else {
+                        views[k].el.classList.add('hidden');
+                        views[k].el.classList.remove('flex');
+                    }
+                });
+
+                document.querySelectorAll('.nav-btn').forEach(b => {
+                    if (b.dataset.tab === tab) {
+                        b.classList.remove('text-slate-500');
+                        b.classList.add('text-emerald-400');
+                    } else {
+                        b.classList.add('text-slate-500');
+                        b.classList.remove('text-emerald-400');
+                    }
+                });
+
+                if (tab === 'chart') renderDashboard();
+                if (tab === 'history') renderHistory();
+                if (tab === 'settings') populateSettingsForm();
+            });
+        });
+
+        document.getElementById('history-filter').addEventListener('change', renderHistory);
+
+        // Selector rápido de vista de gráfica (Global / Tipo 1 / Tipo 2)
+        document.querySelectorAll('.chart-mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                chartMode = btn.dataset.chartMode;
+                document.querySelectorAll('.chart-mode-btn').forEach(b => {
+                    if (b.dataset.chartMode === chartMode) {
+                        b.classList.add('bg-slate-800', 'text-white', 'shadow-sm');
+                        b.classList.remove('text-slate-400');
+                    } else {
+                        b.classList.remove('bg-slate-800', 'text-white', 'shadow-sm');
+                        b.classList.add('text-slate-400');
+                    }
+                });
+                renderChart(getWeeklyData(chartWeeks));
+            });
+        });
+
+        // Selector rápido de rango de semanas (12S / 26S / 52S)
+        document.querySelectorAll('.chart-range-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                chartWeeks = parseInt(btn.dataset.weeks, 10);
+                localStorage.setItem(STORAGE_KEY_CHART_WEEKS, String(chartWeeks));
+                updateRangeButtons();
+                renderChart(getWeeklyData(chartWeeks));
+            });
+        });
+
+        // Toggle Modo Claro / Oscuro
+        document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+            const html = document.documentElement;
+            if (html.classList.contains('dark')) {
+                html.classList.remove('dark');
+                localStorage.setItem(STORAGE_KEY_THEME, 'light');
+            } else {
+                html.classList.add('dark');
+                localStorage.setItem(STORAGE_KEY_THEME, 'dark');
+            }
+        });
+
+        // ==================== INICIALIZACIÓN ====================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadState();
+            lucide.createIcons();
+            renderDashboard();
+            renderHistory();
+            populateSettingsForm();
+        });
+    </script>
+</body>
+</html>
